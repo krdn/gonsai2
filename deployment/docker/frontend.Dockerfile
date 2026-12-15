@@ -62,9 +62,9 @@ USER nodejs
 # Expose port
 EXPOSE 3002
 
-# Health check
+# Health check (미인증 루트 요청의 307 로그인 리다이렉트도 정상 기동으로 인정)
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-  CMD node -e "require('http').get('http://localhost:3002/api/health', (r) => {r.statusCode === 200 ? process.exit(0) : process.exit(1)})"
+  CMD node -e "require('http').get('http://127.0.0.1:3002', (r) => { process.exit(r.statusCode && r.statusCode >= 200 && r.statusCode < 400 ? 0 : 1); }).on('error', () => process.exit(1))"
 
 # Start Next.js server
 WORKDIR /app/apps/frontend

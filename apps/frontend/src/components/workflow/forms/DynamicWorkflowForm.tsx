@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { Send, Loader2, AlertCircle } from 'lucide-react';
+import { workflowsApi } from '@/lib/api-client';
 import { WorkflowFormProps } from './WorkflowFormProps';
 import { FormSchema } from '@/types/form-field.types';
 import { extractFormSchema, validateFormData, getDefaultFormData } from '@/lib/form-field-parser';
@@ -44,36 +45,19 @@ export default function DynamicWorkflowForm({
         setLoading(true);
         setLoadError(null);
 
-        console.log(`[DynamicWorkflowForm] Loading workflow: ${workflowId}`);
+        // 백엔드 워크플로우 API를 통해 조회 (JWT 인증·폴더 권한 검증 및 n8n 네트워크 격리)
+        const responseData = await workflowsApi.get(workflowId);
+        const workflow = responseData?.data ?? responseData;
 
-        // Next.js API Route를 통해 n8n API 프록시 호출 (CORS 해결)
-        const response = await fetch(`/api/n8n/workflows/${workflowId}`);
-
-        if (!response.ok) {
-          const errorData = await response.json();
-          throw new Error(errorData.error || `워크플로우 조회 실패: ${response.status}`);
-        }
-
-        const workflow = await response.json();
-        console.log(`[DynamicWorkflowForm] Workflow loaded:`, workflow.name);
-        console.log('[DynamicWorkflowForm] Full workflow object:', workflow);
-        console.log('[DynamicWorkflowForm] Nodes count:', workflow.nodes?.length);
-
-        // FormSchema 추출
+        // FormSchema 추출 (운영 환경 콘솔에 전체 워크플로우 객체가 노출되지 않도록 제한)
         const schema = extractFormSchema(workflow);
-        console.log('[DynamicWorkflowForm] Extracted schema:', schema);
 
         if (!schema) {
-          console.warn('[DynamicWorkflowForm] No InputForm node found in workflow');
-          // FormSchema가 없으면 null로 설정 (DefaultWorkflowForm으로 폴백)
           setFormSchema(null);
           setLoading(false);
           return;
         }
 
-        console.log(
-          `[DynamicWorkflowForm] Form schema extracted with ${schema.formFields.length} fields`
-        );
         setFormSchema(schema);
 
         // 기본값 설정

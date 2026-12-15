@@ -25,6 +25,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Validate Production Docker Compose
+        run: docker compose -f docker-compose.prod.yml config --quiet
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -66,41 +69,55 @@ jobs:
             ${{ env.FRONTEND_IMAGE }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          # 보안 원칙: 운영 N8N_API_KEY 등 민감 시크릿은 절대 NEXT_PUBLIC_* 빌드 인자로 전달하지 않음
           build-args: |
             NEXT_PUBLIC_API_URL=
             NEXT_PUBLIC_WS_URL=
             NEXT_PUBLIC_SOCKET_URL=
             NEXT_PUBLIC_N8N_BASE_URL=http://localhost:5678
-            NEXT_PUBLIC_N8N_API_KEY=${{ secrets.N8N_API_KEY }}
             NEXT_PUBLIC_N8N_UI_URL=https://n8n.krdn.kr
-            NEXT_PUBLIC_BACKEND_API_KEY=${{ secrets.N8N_API_KEY }}
 
       - name: Deploy to Server
         uses: appleboy/ssh-action@v1.0.3
+        env:
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          GHCR_ACTOR: ${{ github.actor }}
+          BACKEND_TAG: ${{ steps.tags.outputs.backend }}
+          FRONTEND_TAG: ${{ steps.tags.outputs.frontend }}
+          BACKEND_LATEST: ${{ env.BACKEND_IMAGE }}:latest
+          FRONTEND_LATEST: ${{ env.FRONTEND_IMAGE }}:latest
         with:
           host: ${{ secrets.DEPLOY_HOST }}
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           port: 2222
+          envs: DEPLOY_PATH,GHCR_TOKEN,GHCR_ACTOR,BACKEND_TAG,FRONTEND_TAG,BACKEND_LATEST,FRONTEND_LATEST
           script: |
-            cd ${{ secrets.DEPLOY_PATH }}
+            bash << 'EOF'
+            set -euo pipefail
+            cd "$DEPLOY_PATH"
 
-            # GHCR 로그인
-            echo "${{ secrets.GHCR_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin || true
+            # 필수 백엔드 환경변수 파일 존재 확인 (env_file required: false 무음 누락 방지)
+            test -f apps/backend/.env.production
 
-            # 이미지 Pull
-            docker pull ${{ steps.tags.outputs.backend }}
-            docker pull ${{ steps.tags.outputs.frontend }}
+            # GHCR 로그인 (인라인 보간 없이 환경변수 표준입력으로 전달)
+            if [ -n "${GHCR_TOKEN:-}" ]; then
+              printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_ACTOR" --password-stdin
+            fi
 
-            # 태그 업데이트
-            docker tag ${{ steps.tags.outputs.backend }} ${{ env.BACKEND_IMAGE }}:latest
-            docker tag ${{ steps.tags.outputs.frontend }} ${{ env.FRONTEND_IMAGE }}:latest
+            # 빌드된 커밋 SHA 이미지 Pull 및 로컬 latest 태그 고정
+            docker pull "$BACKEND_TAG"
+            docker pull "$FRONTEND_TAG"
+            docker tag "$BACKEND_TAG" "$BACKEND_LATEST"
+            docker tag "$FRONTEND_TAG" "$FRONTEND_LATEST"
 
-            # 새 컨테이너로 재시작 (pull된 이미지 사용 강제)
-            docker compose -f docker-compose.prod.yml up -d --force-recreate --pull always gonsai2-backend gonsai2-frontend
+            # 새 컨테이너 재시작 및 헬스체크 통과 대기 (서버 내 소스 재빌드 방지)
+            docker compose -f docker-compose.prod.yml up -d --force-recreate --no-build --wait --wait-timeout 90 gonsai2-backend gonsai2-frontend
 
-            # 정리
+            # 미사용 dangling 이미지만 정리 (운영 볼륨 보호를 위해 --volumes 절대 사용 금지)
             docker image prune -f
+            EOF
 
       - name: Summary
         if: always()
