@@ -45,30 +45,19 @@ export default function DynamicWorkflowForm({
         setLoading(true);
         setLoadError(null);
 
-        console.log(`[DynamicWorkflowForm] Loading workflow: ${workflowId}`);
-
         // 백엔드 워크플로우 API를 통해 조회 (JWT 인증·폴더 권한 검증 및 n8n 네트워크 격리)
         const responseData = await workflowsApi.get(workflowId);
         const workflow = responseData?.data ?? responseData;
-        console.log(`[DynamicWorkflowForm] Workflow loaded:`, workflow.name);
-        console.log('[DynamicWorkflowForm] Full workflow object:', workflow);
-        console.log('[DynamicWorkflowForm] Nodes count:', workflow.nodes?.length);
 
-        // FormSchema 추출
+        // FormSchema 추출 (운영 환경 콘솔에 전체 워크플로우 객체가 노출되지 않도록 제한)
         const schema = extractFormSchema(workflow);
-        console.log('[DynamicWorkflowForm] Extracted schema:', schema);
 
         if (!schema) {
-          console.warn('[DynamicWorkflowForm] No InputForm node found in workflow');
-          // FormSchema가 없으면 null로 설정 (DefaultWorkflowForm으로 폴백)
           setFormSchema(null);
           setLoading(false);
           return;
         }
 
-        console.log(
-          `[DynamicWorkflowForm] Form schema extracted with ${schema.formFields.length} fields`
-        );
         setFormSchema(schema);
 
         // 기본값 설정

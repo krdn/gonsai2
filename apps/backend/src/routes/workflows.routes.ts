@@ -65,6 +65,21 @@ interface N8nExecutionResponse {
 // 모든 워크플로우 라우트는 JWT 인증 필요
 router.use(authenticateJWT);
 
+// 경로 탐색(../) 및 비정상 식별자를 차단하는 방어 심층 화이트리스트 검증
+const WORKFLOW_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+router.param('id', (_req, res, next, id: string) => {
+  if (!WORKFLOW_ID_PATTERN.test(id)) {
+    res.status(400).json({
+      success: false,
+      error: 'Invalid workflow ID',
+      message: '유효하지 않은 워크플로우 식별자 형식입니다.',
+      timestamp: new Date().toISOString(),
+    });
+    return;
+  }
+  next();
+});
+
 /**
  * GET /api/workflows
  * 모든 워크플로우 조회 (n8n API 프록시 + 폴더 권한 필터링)

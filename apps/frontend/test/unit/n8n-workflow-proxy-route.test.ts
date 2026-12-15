@@ -1,7 +1,7 @@
 /**
  * n8n 워크플로우 프록시 라우트 단위 테스트
- * 프론트엔드가 n8n 컨테이너(n8n:5678)를 직접 호출하지 않고
- * 인증 헤더를 포함하여 백엔드(/api/workflows/:id)로만 위임하는지 검증합니다.
+ * 프론트엔드가 n8n 컨테이너(n8n:5678)를 직접 호출하지 않고,
+ * 엄격한 ID 화이트리스트 검증 후 인증 헤더를 포함하여 백엔드(/api/workflows/:id)로만 위임하는지 검증합니다.
  */
 
 import type { NextRequest } from 'next/server';
@@ -46,38 +46,39 @@ describe('GET /api/n8n/workflows/[id] 백엔드 위임 프록시', () => {
     process.env = originalEnv;
   });
 
-  it('n8n 직접 호출 없이 백엔드 API로 인증 헤더를 전달하고 data를 언래핑해야 함', async () => {
+  it('유효한 워크플로우 ID에 대해 n8n 직접 호출 없이 백엔드로 JWT 인증 헤더를 전달하고 data를 언래핑해야 함', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
       headers: { get: () => 'application/json' },
       json: async () => ({
         success: true,
-        data: { id: 'wf-123', name: '보안 테스트 워크플로우', nodes: [] },
+        data: { id: 'wf_123-ABC', name: '보안 테스트 워크플로우', nodes: [] },
       }),
     });
 
     const req = createMockRequest({
       authorization: 'Bearer test-jwt-token',
       cookie: 'token=cookie-jwt',
-      'x-api-key': 'test-backend-key',
     });
 
-    const res = await GET(req, { params: Promise.resolve({ id: 'wf-123' }) });
+    const res = await GET(req, { params: Promise.resolve({ id: 'wf_123-ABC' }) });
     const body = await res.json();
 
     expect(res.status).toBe(200);
-    expect(body).toEqual({ id: 'wf-123', name: '보안 테스트 워크플로우', nodes: [] });
+    expect(body).toEqual({ id: 'wf_123-ABC', name: '보안 테스트 워크플로우', nodes: [] });
     expect(mockFetch).toHaveBeenCalledTimes(1);
-    expect(mockFetch).toHaveBeenCalledWith('http://gonsai2-backend:3000/api/workflows/wf-123', {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-jwt-token',
-        Cookie: 'token=cookie-jwt',
-        'X-API-Key': 'test-backend-key',
-      },
-    });
+    expect(mockFetch).toHaveBeenCalledWith(
+      'http://gonsai2-backend:3000/api/workflows/wf_123-ABC',
+      expect.objectContaining({
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer test-jwt-token',
+          Cookie: 'token=cookie-jwt',
+        },
+      })
+    );
   });
 
   it('미인증 요청에 대해 백엔드의 401 응답을 그대로 반환해야 함', async () => {
@@ -100,21 +101,41 @@ describe('GET /api/n8n/workflows/[id] 백엔드 위임 프록시', () => {
     expect(body.error).toBe('유효한 인증 토큰이 필요합니다.');
   });
 
-  it('경로 탐색 문자열이 포함된 ID를 URL 인코딩하여 백엔드에 전달해야 함', async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: false,
-      status: 404,
-      headers: { get: () => 'text/plain' },
-      text: async () => 'Not Found',
-    });
+  it.each([
+    ['../credentials'],
+    ['../admin/users'],
+    ['..'],
+    ['.'],
+    ['%2e%2e'],
+    ['..%2fcredentials'],
+    ['wf/../../secret'],
+    ['wf id'],
+    [''],
+    ['a'.repeat(129)],
+  ])(
+    '경로 탐색 또는 비정상 식별자(%s) 입력 시 백엔드를 호출하지 않고 즉시 400을 반환해야 함',
+    async (badId) => {
+      const req = createMockRequest({ authorization: 'Bearer admin-jwt' });
+      const res = await GET(req, { params: Promise.resolve({ id: badId }) });
+      const body = await res.json();
 
-    const req = createMockRequest();
-    const res = await GET(req, { params: Promise.resolve({ id: '../admin/users' }) });
+      expect(res.status).toBe(400);
+      expect(body.error).toBe('유효하지 않은 워크플로우 식별자 형식입니다.');
+      expect(mockFetch).not.toHaveBeenCalled();
+    }
+  );
 
-    expect(res.status).toBe(404);
-    expect(mockFetch).toHaveBeenCalledWith(
-      'http://gonsai2-backend:3000/api/workflows/..%2Fadmin%2Fusers',
-      expect.any(Object)
-    );
+  it('백엔드 연결 오류 발생 시 내부 예외 원문을 노출하지 않고 일반화된 500 메시지를 반환해야 함', async () => {
+    const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    mockFetch.mockRejectedValueOnce(new Error('connect ECONNREFUSED 172.20.0.5:3000'));
+
+    const req = createMockRequest({ authorization: 'Bearer test-jwt' });
+    const res = await GET(req, { params: Promise.resolve({ id: 'wf-123' }) });
+    const body = await res.json();
+
+    expect(res.status).toBe(500);
+    expect(body.error).toBe('워크플로우 조회 중 서버 오류가 발생했습니다.');
+    expect(body.error).not.toContain('172.20.0.5');
+    consoleSpy.mockRestore();
   });
 });

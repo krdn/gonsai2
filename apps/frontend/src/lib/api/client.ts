@@ -30,12 +30,6 @@ export function getApiUrl(): string {
 }
 
 /**
- * Backend API Key
- */
-const API_KEY =
-  process.env.NEXT_PUBLIC_BACKEND_API_KEY || process.env.NEXT_PUBLIC_N8N_API_KEY || '';
-
-/**
  * API 클라이언트 에러 클래스
  */
 export class ApiClientError extends Error {
@@ -65,7 +59,6 @@ function getAuthToken(): string | null {
 function getHeaders(customHeaders: HeadersInit = {}): HeadersInit {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    'X-API-Key': API_KEY,
   };
 
   const token = getAuthToken();
