@@ -11,7 +11,7 @@ services:
       - ALL
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:-gonsai2}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-${MONGO_PASSWORD:-gonsai2_prod_password}}
       MONGO_INITDB_DATABASE: gonsai2
     volumes:
       - mongodb_data:/data/db
@@ -47,6 +47,8 @@ services:
       retries: 5
 
   # 백엔드 API 서버 (비루트 UID 1001 실행)
+  # JWT_SECRET, N8N_API_KEY, N8N_WEBHOOK_SECRET, N8N_BASE_URL, CORS_ORIGINS 등은
+  # env_file(.env.production)에서 로드하며 environment에서 덮어쓰지 않음
   backend:
     build:
       context: ../../
@@ -64,14 +66,11 @@ services:
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: 3000
-      CORS_ORIGINS: ${CORS_ORIGINS:-https://gonsai.krdn.kr}
-      MONGODB_URI: mongodb://${MONGO_ROOT_USERNAME:-gonsai2}:${MONGO_ROOT_PASSWORD:-}@mongodb:27017/gonsai2?authSource=admin
+      MONGODB_URI: mongodb://${MONGO_ROOT_USERNAME:-gonsai2}:${MONGO_ROOT_PASSWORD:-${MONGO_PASSWORD:-gonsai2_prod_password}}@mongodb:27017/gonsai2?authSource=admin
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      JWT_SECRET: ${JWT_SECRET:-}
-      N8N_API_KEY: ${N8N_API_KEY:-}
-      N8N_BASE_URL: ${N8N_BASE_URL:-http://n8n:5678}
-      N8N_WEBHOOK_SECRET: ${N8N_WEBHOOK_SECRET:-}
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
     depends_on:
       mongodb:
         condition: service_healthy
@@ -79,6 +78,7 @@ services:
         condition: service_healthy
     networks:
       - gonsai2-network
+      - n8n-network
     ports:
       - '127.0.0.1:3000:3000'
     healthcheck:
@@ -162,6 +162,10 @@ networks:
     ipam:
       config:
         - subnet: 172.28.0.0/16
+  # n8n 외부 네트워크 (backend 전용 연결)
+  n8n-network:
+    external: true
+    name: docker-n8n_n8n-network
 
 volumes:
   mongodb_data:

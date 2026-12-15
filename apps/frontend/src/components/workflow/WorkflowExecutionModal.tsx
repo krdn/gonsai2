@@ -66,7 +66,7 @@ export default function WorkflowExecutionModal({
       setLoadingWorkflow(true);
       setStatus('loading');
 
-      // api-client를 사용하여 워크플로우 정보 가져오기 (X-API-Key 헤더 자동 포함)
+      // api-client를 사용하여 워크플로우 정보 가져오기 (JWT 인증 자동 포함)
       const responseData = await workflowsApi.get(workflowId);
 
       const workflow: N8nWorkflow = responseData.data || responseData;

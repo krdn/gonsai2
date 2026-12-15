@@ -16,6 +16,7 @@ jest.mock('next/server', () => ({
 }));
 
 import { GET } from '../../src/app/api/n8n/workflows/[id]/route';
+import { GET as GETWorkflowProxy } from '../../src/app/api/workflows/[id]/route';
 
 function createMockRequest(headerEntries: Record<string, string> = {}): NextRequest {
   const lower = Object.fromEntries(
@@ -138,4 +139,64 @@ describe('GET /api/n8n/workflows/[id] 백엔드 위임 프록시', () => {
     expect(body.error).not.toContain('172.20.0.5');
     consoleSpy.mockRestore();
   });
+});
+
+describe('GET /api/workflows/[id] 백엔드 위임 프록시', () => {
+  const originalEnv = process.env;
+  const mockFetch = jest.fn();
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    process.env = {
+      ...originalEnv,
+      BACKEND_INTERNAL_URL: 'http://gonsai2-backend:3000/api/:path*',
+    };
+    global.fetch = mockFetch as unknown as typeof fetch;
+  });
+
+  afterAll(() => {
+    process.env = originalEnv;
+  });
+
+  it('유효한 워크플로우 ID에 대해 JWT 헤더만 백엔드로 전달하고 응답을 반환해야 함', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      json: async () => ({ success: true, data: { id: 'wf-999' } }),
+    });
+
+    const req = createMockRequest({
+      authorization: 'Bearer jwt-999',
+      cookie: 'token=c-999',
+    });
+
+    const res = await GETWorkflowProxy(req, { params: Promise.resolve({ id: 'wf-999' }) });
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body).toEqual({ success: true, data: { id: 'wf-999' } });
+    expect(mockFetch).toHaveBeenCalledWith(
+      'http://gonsai2-backend:3000/api/workflows/wf-999',
+      expect.objectContaining({
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer jwt-999',
+          Cookie: 'token=c-999',
+        },
+      })
+    );
+  });
+
+  it.each([['../credentials'], ['..'], ['.'], ['%2e%2e']])(
+    '비정상 식별자(%s) 입력 시 백엔드 호출 없이 400을 반환해야 함',
+    async (badId) => {
+      const req = createMockRequest({ authorization: 'Bearer jwt-999' });
+      const res = await GETWorkflowProxy(req, { params: Promise.resolve({ id: badId }) });
+
+      expect(res.status).toBe(400);
+      expect(mockFetch).not.toHaveBeenCalled();
+    }
+  );
 });
