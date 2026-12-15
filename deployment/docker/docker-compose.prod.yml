@@ -1,11 +1,14 @@
-version: '3.8'
-
 services:
   # MongoDB Database
   mongodb:
     image: mongo:7.0
     container_name: gonsai2-mongodb
     restart: unless-stopped
+    user: '999:999'
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
@@ -27,6 +30,15 @@ services:
     image: redis:7-alpine
     container_name: gonsai2-redis
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
     command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
     volumes:
       - redis_data:/data
@@ -45,6 +57,10 @@ services:
       dockerfile: deployment/docker/backend.Dockerfile
     container_name: gonsai2-backend
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
@@ -64,7 +80,7 @@ services:
     networks:
       - gonsai2-network
     ports:
-      - '3000:3000'
+      - '127.0.0.1:3000:3000'
     healthcheck:
       test: ['CMD', 'curl', '-f', 'http://localhost:3000/health']
       interval: 30s
@@ -83,6 +99,10 @@ services:
         NEXT_PUBLIC_N8N_UI_URL: ${NEXT_PUBLIC_N8N_UI_URL}
     container_name: gonsai2-frontend
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       NODE_ENV: production
       HOSTNAME: 0.0.0.0
@@ -93,7 +113,7 @@ services:
     networks:
       - gonsai2-network
     ports:
-      - '3002:3002'
+      - '127.0.0.1:3002:3002'
     healthcheck:
       test: ['CMD', 'curl', '-f', 'http://localhost:3002/api/health']
       interval: 30s
@@ -101,17 +121,25 @@ services:
       retries: 5
       start_period: 40s
 
-  # Nginx Reverse Proxy (Optional - if not using host Nginx)
+  # Nginx Reverse Proxy (호스트 Nginx 뒤 루프백 바인딩)
   nginx:
     image: nginx:alpine
     container_name: gonsai2-nginx
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - NET_BIND_SERVICE
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
       - ./ssl:/etc/nginx/ssl:ro
     ports:
-      - '80:80'
-      - '443:443'
+      - '127.0.0.1:8081:80'
     depends_on:
       - backend
       - frontend

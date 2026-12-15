@@ -1,17 +1,15 @@
 # ==================================================
-# gonsai2 Production Docker Compose
+# gonsai2 운영 환경 Docker Compose
 # ==================================================
 # 사용법:
-#   시작: docker-compose -f docker-compose.prod.yml up -d --build
-#   종료: docker-compose -f docker-compose.prod.yml down
-#   로그: docker-compose -f docker-compose.prod.yml logs -f
+#   시작: docker compose -f docker-compose.prod.yml up -d
+#   종료: docker compose -f docker-compose.prod.yml down
+#   로그: docker compose -f docker-compose.prod.yml logs -f
 # ==================================================
-
-version: '3.8'
 
 services:
   # ==================================================
-  # Backend Service
+  # 백엔드 서비스 (비루트 UID 1001 gonsai2 실행)
   # ==================================================
   gonsai2-backend:
     image: ghcr.io/krdn/gonsai2/backend:latest
@@ -20,8 +18,14 @@ services:
     # 리소스 제한
     mem_limit: 256m
     cpus: 0.5
+    # 컨테이너 최소 권한 하드닝 (Dockerfile에서 USER gonsai2 1001 사용)
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     env_file:
-      - apps/backend/.env.production
+      - path: apps/backend/.env.production
+        required: false
     environment:
       - NODE_ENV=production
       - MONGODB_URI=mongodb://gonsai2:${MONGO_PASSWORD:-gonsai2_prod_password}@mongodb-prod:27017/gonsai2_prod?authSource=admin
@@ -31,16 +35,14 @@ services:
       - backend_uploads:/app/uploads
     networks:
       - gonsai2-network
+      # 백엔드는 n8n REST API(/api/v1/*), 헬스체크(/healthz), 웹훅(/webhook/*) 직접 호출을 위해 n8n-network 유지
       - n8n-network
     depends_on:
       mongodb-prod:
         condition: service_healthy
     extra_hosts:
       - 'host.docker.internal:host-gateway'
-    # 포트 노출 제거 - Nginx가 내부 네트워크로 접근
-    # 개발 환경에서 직접 API 테스트가 필요하면 로컬 백엔드 사용
-    # ports:
-    #   - '3000:3000'
+    # 호스트 포트 미노출 - 내부 네트워크(gonsai2-network)를 통해서만 접근
     healthcheck:
       test: ['CMD', 'wget', '--no-verbose', '--tries=1', '--spider', 'http://127.0.0.1:3000/health']
       interval: 30s
@@ -49,33 +51,33 @@ services:
       start_period: 10s
 
   # ==================================================
-  # Frontend Service
+  # 프론트엔드 서비스 (비루트 UID 1001 nextjs 실행)
   # ==================================================
   gonsai2-frontend:
     build:
       context: .
       dockerfile: apps/frontend/Dockerfile
-      # build args 제거 - .env.production 파일에서 로드
     image: ghcr.io/krdn/gonsai2/frontend:latest
     container_name: gonsai2-frontend
     restart: unless-stopped
     # 리소스 제한
     mem_limit: 256m
     cpus: 0.5
-    # .env.production 파일 로드 (런타임 환경 변수)
+    # 컨테이너 최소 권한 하드닝 (Dockerfile에서 USER nextjs 1001 사용)
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     env_file:
-      - apps/frontend/.env.production
+      - path: apps/frontend/.env.production
+        required: false
     environment:
       - NODE_ENV=production
-      # Next.js rewrites를 위한 내부 URL
+      # Next.js rewrites 및 서버 사이드 프록시는 gonsai2-network의 백엔드 API만 호출
       - BACKEND_INTERNAL_URL=http://gonsai2-backend:3000/api/:path*
-      - N8N_INTERNAL_URL=http://n8n:5678
-      # n8n API Key (서버 사이드 전용 - Next.js API Routes에서 사용)
-      # 실제 값은 프로젝트 루트의 .env 파일에서 로드됨
-      - N8N_API_KEY=${N8N_API_KEY}
     networks:
+      # n8n·n8n-postgres·n8n-redis·vscode로의 수평 이동 차단을 위해 gonsai2-network만 연결
       - gonsai2-network
-      - n8n-network
     depends_on:
       gonsai2-backend:
         condition: service_healthy
@@ -87,7 +89,7 @@ services:
       start_period: 15s
 
   # ==================================================
-  # MongoDB (Production - 별도 포트)
+  # MongoDB 운영 데이터베이스 (비루트 UID 999 mongodb 실행)
   # ==================================================
   mongodb-prod:
     image: mongo:7
@@ -96,6 +98,12 @@ services:
     # 리소스 제한
     mem_limit: 512m
     cpus: 0.5
+    # 비루트 mongodb(999:999) 직접 실행으로 모든 Linux capability 제거
+    user: '999:999'
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       - MONGO_INITDB_ROOT_USERNAME=gonsai2
       - MONGO_INITDB_ROOT_PASSWORD=${MONGO_PASSWORD:-gonsai2_prod_password}
@@ -104,7 +112,7 @@ services:
       - mongodb_prod_data:/data/db
       - mongodb_prod_config:/data/configdb
     ports:
-      # 27018로 localhost만 노출 (SSH 터널을 통해서만 원격 접속)
+      # 루프백(127.0.0.1) 전용 노출 유지 (호스트 백업 및 SSH 터널 접속 호환)
       - '127.0.0.1:27018:27017'
     networks:
       - gonsai2-network
@@ -116,7 +124,7 @@ services:
       start_period: 40s
 
   # ==================================================
-  # Nginx Reverse Proxy
+  # Nginx 리버스 프록시 (호스트 Nginx 443 -> 127.0.0.1:8081)
   # ==================================================
   nginx:
     image: nginx:alpine
@@ -125,15 +133,21 @@ services:
     # 리소스 제한
     mem_limit: 64m
     cpus: 0.25
+    # 포트 80 바인딩·캐시 디렉터리 소유권 정리·워커 nginx(101) 권한 강하에 필요한 최소 capability만 허용
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - NET_BIND_SERVICE
     ports:
-      # 호스트 Nginx가 80 사용 중이므로 8081 사용
-      - '8081:80'
-      # SSL을 사용하려면 아래 주석 해제
-      # - "8443:443"
+      # 외부 0.0.0.0:8081 직접 노출 차단 (호스트 Nginx gonsai.krdn.kr가 443 TLS 종단 담당)
+      - '127.0.0.1:8081:80'
     volumes:
       - ./deployment/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      # SSL 인증서 (필요시)
-      # - ./deployment/nginx/ssl:/etc/nginx/ssl:ro
     networks:
       - gonsai2-network
     depends_on:
@@ -148,18 +162,18 @@ services:
       retries: 3
 
 # ==================================================
-# Networks
+# 네트워크 정의
 # ==================================================
 networks:
   gonsai2-network:
     driver: bridge
-  # n8n 네트워크 연결 (외부 네트워크)
+  # n8n 외부 네트워크 (gonsai2-backend 전용 연결)
   n8n-network:
     external: true
     name: docker-n8n_n8n-network
 
 # ==================================================
-# Volumes
+# 볼륨 정의
 # ==================================================
 volumes:
   mongodb_prod_data:

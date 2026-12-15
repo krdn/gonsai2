@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { Send, Loader2, AlertCircle } from 'lucide-react';
+import { workflowsApi } from '@/lib/api-client';
 import { WorkflowFormProps } from './WorkflowFormProps';
 import { FormSchema } from '@/types/form-field.types';
 import { extractFormSchema, validateFormData, getDefaultFormData } from '@/lib/form-field-parser';
@@ -46,15 +47,9 @@ export default function DynamicWorkflowForm({
 
         console.log(`[DynamicWorkflowForm] Loading workflow: ${workflowId}`);
 
-        // Next.js API Route를 통해 n8n API 프록시 호출 (CORS 해결)
-        const response = await fetch(`/api/n8n/workflows/${workflowId}`);
-
-        if (!response.ok) {
-          const errorData = await response.json();
-          throw new Error(errorData.error || `워크플로우 조회 실패: ${response.status}`);
-        }
-
-        const workflow = await response.json();
+        // 백엔드 워크플로우 API를 통해 조회 (JWT 인증·폴더 권한 검증 및 n8n 네트워크 격리)
+        const responseData = await workflowsApi.get(workflowId);
+        const workflow = responseData?.data ?? responseData;
         console.log(`[DynamicWorkflowForm] Workflow loaded:`, workflow.name);
         console.log('[DynamicWorkflowForm] Full workflow object:', workflow);
         console.log('[DynamicWorkflowForm] Nodes count:', workflow.nodes?.length);

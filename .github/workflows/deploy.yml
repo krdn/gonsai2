@@ -25,6 +25,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Validate Production Docker Compose
+        run: docker compose -f docker-compose.prod.yml config --quiet
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -83,23 +86,26 @@ jobs:
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           port: 2222
           script: |
-            cd ${{ secrets.DEPLOY_PATH }}
+            set -euo pipefail
+            cd "${{ secrets.DEPLOY_PATH }}"
 
-            # GHCR 로그인
-            echo "${{ secrets.GHCR_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin || true
+            # GHCR 로그인 (토큰이 설정된 경우에만 수행)
+            if [ -n "${{ secrets.GHCR_TOKEN }}" ]; then
+              echo "${{ secrets.GHCR_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            fi
 
-            # 이미지 Pull
-            docker pull ${{ steps.tags.outputs.backend }}
-            docker pull ${{ steps.tags.outputs.frontend }}
+            # 빌드된 커밋 SHA 이미지 Pull
+            docker pull "${{ steps.tags.outputs.backend }}"
+            docker pull "${{ steps.tags.outputs.frontend }}"
 
-            # 태그 업데이트
-            docker tag ${{ steps.tags.outputs.backend }} ${{ env.BACKEND_IMAGE }}:latest
-            docker tag ${{ steps.tags.outputs.frontend }} ${{ env.FRONTEND_IMAGE }}:latest
+            # 로컬 latest 태그를 검증된 SHA 이미지로 고정
+            docker tag "${{ steps.tags.outputs.backend }}" "${{ env.BACKEND_IMAGE }}:latest"
+            docker tag "${{ steps.tags.outputs.frontend }}" "${{ env.FRONTEND_IMAGE }}:latest"
 
-            # 새 컨테이너로 재시작 (pull된 이미지 사용 강제)
-            docker compose -f docker-compose.prod.yml up -d --force-recreate --pull always gonsai2-backend gonsai2-frontend
+            # 새 컨테이너로 재시작 (서버 내 소스 재빌드 방지 및 방금 태그한 SHA 이미지 사용)
+            docker compose -f docker-compose.prod.yml up -d --force-recreate --no-build gonsai2-backend gonsai2-frontend
 
-            # 정리
+            # 미사용 dangling 이미지만 정리 (운영 볼륨 보호를 위해 --volumes 절대 사용 금지)
             docker image prune -f
 
       - name: Summary

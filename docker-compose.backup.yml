@@ -66,6 +66,10 @@ services:
       gonsai2-network: null
       n8n-network: null
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     volumes:
       - type: volume
         source: backend_logs
@@ -113,8 +117,11 @@ services:
     mem_limit: '268435456'
     networks:
       gonsai2-network: null
-      n8n-network: null
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
   mongodb-prod:
     cpus: 0.5
     container_name: gonsai2-mongodb-prod
@@ -136,11 +143,16 @@ services:
       gonsai2-network: null
     ports:
       - mode: ingress
-        host_ip: 0.0.0.0
+        host_ip: 127.0.0.1
         target: 27017
         published: '27018'
         protocol: tcp
     restart: unless-stopped
+    user: '999:999'
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     volumes:
       - type: volume
         source: mongodb_prod_data
@@ -177,10 +189,20 @@ services:
       gonsai2-network: null
     ports:
       - mode: ingress
+        host_ip: 127.0.0.1
         target: 80
         published: '8081'
         protocol: tcp
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - NET_BIND_SERVICE
     volumes:
       - type: bind
         source: /home/gon/projects/gonsai2/deployment/nginx/nginx.conf
