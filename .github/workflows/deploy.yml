@@ -23,7 +23,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Validate Production Docker Compose
         run: docker compose -f docker-compose.prod.yml config --quiet
