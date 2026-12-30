@@ -6,7 +6,7 @@ services:
     image: docker.n8n.io/n8nio/n8n:latest
     container_name: n8n-test
     ports:
-      - '5679:5678'
+      - '127.0.0.1:5679:5678'
     environment:
       - N8N_BASIC_AUTH_ACTIVE=false
       - N8N_HOST=localhost
@@ -43,7 +43,7 @@ services:
       - POSTGRES_PASSWORD=test_password
       - POSTGRES_DB=n8n_test
     ports:
-      - '5433:5432'
+      - '127.0.0.1:5433:5432'
     volumes:
       - postgres-test-data:/var/lib/postgresql/data
     networks:

@@ -18,8 +18,8 @@ services:
       LOG_LEVEL: debug
       JWT_SECRET: test_jwt_secret_key_for_e2e_testing_minimum_32_characters
     ports:
-      - '3000:3000'
-      - '3001:3001'
+      - '127.0.0.1:3000:3000'
+      - '127.0.0.1:3001:3001'
     depends_on:
       mongodb:
         condition: service_healthy
@@ -50,7 +50,7 @@ services:
       PORT: 3002
       HOSTNAME: 0.0.0.0
     ports:
-      - '3002:3002'
+      - '127.0.0.1:3002:3002'
     depends_on:
       backend:
         condition: service_healthy
@@ -71,7 +71,7 @@ services:
       MONGO_INITDB_ROOT_PASSWORD: test
       MONGO_INITDB_DATABASE: test_db
     ports:
-      - '27017:27017'
+      - '127.0.0.1:27017:27017'
     networks:
       - test-network
     healthcheck:
@@ -85,7 +85,7 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - '6379:6379'
+      - '127.0.0.1:6379:6379'
     networks:
       - test-network
     healthcheck:
@@ -103,7 +103,7 @@ services:
       - NODE_ENV=production
       - N8N_ENCRYPTION_KEY=test-encryption-key
     ports:
-      - '5678:5678'
+      - '127.0.0.1:5678:5678'
     networks:
       - test-network
     healthcheck:
