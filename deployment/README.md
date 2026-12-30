@@ -21,7 +21,7 @@
 - **CPU**: 2 Core 이상
 - **RAM**: 4GB 이상
 - **Storage**: 20GB 이상
-- **Node.js**: v18.17.0 이상
+- **Node.js**: v20.19.0 이상
 - **MongoDB**: 6.0 이상
 - **Docker**: 20.10 이상
 - **Docker Compose**: v2.0 이상
@@ -333,7 +333,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v3
         with:
-          node-version: '18'
+          node-version: '20'
           cache: 'npm'
 
       - name: Install dependencies
