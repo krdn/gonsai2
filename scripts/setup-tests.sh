@@ -16,20 +16,52 @@ YELLOW='\033[1;33m'
 RED='\033[0;31m'
 NC='\033[0m' # No Color
 
-# 1. 의존성 확인
+# 1. 의존성 확인 (Node.js major.minor.patch >= 20.19.0 필수)
+REQUIRED_NODE_VERSION="20.19.0"
 echo -e "${YELLOW}📦 Checking dependencies...${NC}"
 if ! command -v node &> /dev/null; then
-    echo -e "${RED}❌ Node.js is not installed. Please install Node.js 18 or higher.${NC}"
+    echo -e "${RED}❌ Node.js가 설치되어 있지 않습니다. Node.js v${REQUIRED_NODE_VERSION} 이상을 설치해 주세요.${NC}"
     exit 1
 fi
 
-NODE_VERSION=$(node -v | cut -d'v' -f2 | cut -d'.' -f1)
-if [ "$NODE_VERSION" -lt 18 ]; then
-    echo -e "${RED}❌ Node.js version must be 18 or higher. Current: $(node -v)${NC}"
+check_node_min_version() {
+    local current_raw="$1"
+    local required_raw="${2#v}"
+    local current_no_v="${current_raw#v}"
+
+    if [[ ! "$current_no_v" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-([0-9A-Za-z.-]+))?(\+[0-9A-Za-z.-]+)?$ ]]; then
+        return 1
+    fi
+    local cur_major=$((10#${BASH_REMATCH[1]}))
+    local cur_minor=$((10#${BASH_REMATCH[2]}))
+    local cur_patch=$((10#${BASH_REMATCH[3]}))
+    local cur_prerelease="${BASH_REMATCH[5]:-}"
+
+    if [[ ! "$required_raw" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+        return 1
+    fi
+    local req_major=$((10#${BASH_REMATCH[1]}))
+    local req_minor=$((10#${BASH_REMATCH[2]}))
+    local req_patch=$((10#${BASH_REMATCH[3]}))
+
+    if (( cur_major > req_major )) || \
+       (( cur_major == req_major && cur_minor > req_minor )) || \
+       (( cur_major == req_major && cur_minor == req_minor && cur_patch > req_patch )); then
+        return 0
+    fi
+    if (( cur_major == req_major && cur_minor == req_minor && cur_patch == req_patch )) && [ -z "$cur_prerelease" ]; then
+        return 0
+    fi
+    return 1
+}
+
+CURRENT_NODE_VERSION=$(node -v 2>/dev/null || true)
+if ! check_node_min_version "$CURRENT_NODE_VERSION" "$REQUIRED_NODE_VERSION"; then
+    echo -e "${RED}❌ Node.js 버전은 v${REQUIRED_NODE_VERSION} 이상이어야 합니다. 현재: ${CURRENT_NODE_VERSION:-알 수 없음}${NC}"
     exit 1
 fi
 
-echo -e "${GREEN}✅ Node.js $(node -v) detected${NC}"
+echo -e "${GREEN}✅ Node.js ${CURRENT_NODE_VERSION} detected (>= v${REQUIRED_NODE_VERSION})${NC}"
 
 # 2. npm 패키지 설치
 echo -e "${YELLOW}📥 Installing npm packages...${NC}"
