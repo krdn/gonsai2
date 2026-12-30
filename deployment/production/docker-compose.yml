@@ -26,7 +26,7 @@ services:
       - JWT_SECRET=${JWT_SECRET}
       - ENCRYPTION_KEY=${ENCRYPTION_KEY}
     ports:
-      - '3000:3000'
+      - '127.0.0.1:3000:3000'
     networks:
       - gonsai2-network
     depends_on:
@@ -115,7 +115,7 @@ services:
       - N8N_HIRING_BANNER_ENABLED=false
       - N8N_PERSONALIZATION_ENABLED=false
     ports:
-      - '5678:5678'
+      - '127.0.0.1:5678:5678'
     networks:
       - gonsai2-network
     depends_on:
