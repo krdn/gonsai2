@@ -27,15 +27,31 @@ fi
 check_node_min_version() {
     local current_raw="$1"
     local required_raw="${2#v}"
-    local current_no_v="${current_raw#v}"
 
-    if [[ ! "$current_no_v" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-([0-9A-Za-z.-]+))?(\+[0-9A-Za-z.-]+)?$ ]]; then
+    if [ -z "$current_raw" ] || [[ "$current_raw" == *$'\n'* ]]; then
+        return 1
+    fi
+
+    local current_no_v="${current_raw#v}"
+    local version_core="$current_no_v"
+    if [[ "$current_no_v" == *+* ]]; then
+        version_core="${current_no_v%%+*}"
+        local build_meta="${current_no_v#*+}"
+        if [[ ! "$build_meta" =~ ^[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*$ ]]; then
+            return 1
+        fi
+    fi
+
+    if [[ "$version_core" == *-* ]]; then
+        return 1
+    fi
+
+    if [[ ! "$version_core" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
         return 1
     fi
     local cur_major=$((10#${BASH_REMATCH[1]}))
     local cur_minor=$((10#${BASH_REMATCH[2]}))
     local cur_patch=$((10#${BASH_REMATCH[3]}))
-    local cur_prerelease="${BASH_REMATCH[5]:-}"
 
     if [[ ! "$required_raw" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
         return 1
@@ -46,18 +62,18 @@ check_node_min_version() {
 
     if (( cur_major > req_major )) || \
        (( cur_major == req_major && cur_minor > req_minor )) || \
-       (( cur_major == req_major && cur_minor == req_minor && cur_patch > req_patch )); then
-        return 0
-    fi
-    if (( cur_major == req_major && cur_minor == req_minor && cur_patch == req_patch )) && [ -z "$cur_prerelease" ]; then
+       (( cur_major == req_major && cur_minor == req_minor && cur_patch >= req_patch )); then
         return 0
     fi
     return 1
 }
 
-CURRENT_NODE_VERSION=$(node -v 2>/dev/null || true)
+if ! CURRENT_NODE_VERSION=$(node -v 2>/dev/null); then
+    echo -e "${RED}❌ Node.js 버전 조회(node -v)에 실패했습니다. 필수: v${REQUIRED_NODE_VERSION} 이상${NC}"
+    exit 1
+fi
 if ! check_node_min_version "$CURRENT_NODE_VERSION" "$REQUIRED_NODE_VERSION"; then
-    echo -e "${RED}❌ Node.js 버전은 v${REQUIRED_NODE_VERSION} 이상이어야 합니다. 현재: ${CURRENT_NODE_VERSION:-알 수 없음}${NC}"
+    echo -e "${RED}❌ Node.js 버전은 안정판 v${REQUIRED_NODE_VERSION} 이상이어야 합니다. 현재: ${CURRENT_NODE_VERSION:-알 수 없음}${NC}"
     exit 1
 fi
 

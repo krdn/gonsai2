@@ -98,17 +98,39 @@ check_node_min_version() {
   fi
 
   local current_raw
-  current_raw=$(node -v 2>/dev/null || true)
-  local current_no_v="${current_raw#v}"
+  if ! current_raw=$(node -v 2>/dev/null); then
+    "$report_err" "Node.js 버전 조회(node -v)에 실패했습니다 (필수: v${required_raw} 이상)"
+    return 1
+  fi
 
-  if [[ ! "$current_no_v" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-([0-9A-Za-z.-]+))?(\+[0-9A-Za-z.-]+)?$ ]]; then
-    "$report_err" "Node.js 버전을 확인할 수 없습니다 (현재: ${current_raw:-알 수 없음}, 필수: v${required_raw} 이상)"
+  if [ -z "$current_raw" ] || [[ "$current_raw" == *$'\n'* ]]; then
+    "$report_err" "Node.js 버전을 확인할 수 없습니다 (현재: ${current_raw:-빈 출력}, 필수: v${required_raw} 이상)"
+    return 1
+  fi
+
+  local current_no_v="${current_raw#v}"
+  local version_core="$current_no_v"
+  if [[ "$current_no_v" == *+* ]]; then
+    version_core="${current_no_v%%+*}"
+    local build_meta="${current_no_v#*+}"
+    if [[ ! "$build_meta" =~ ^[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*$ ]]; then
+      "$report_err" "Node.js 빌드 메타데이터 형식이 올바르지 않습니다 (현재: ${current_raw}, 필수: v${required_raw} 이상)"
+      return 1
+    fi
+  fi
+
+  if [[ "$version_core" == *-* ]]; then
+    "$report_err" "프리릴리스 Node.js 버전은 허용되지 않습니다 (현재: ${current_raw}, 필수 안정판: v${required_raw} 이상)"
+    return 1
+  fi
+
+  if [[ ! "$version_core" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+    "$report_err" "Node.js 버전을 확인할 수 없습니다 (현재: ${current_raw}, 필수: v${required_raw} 이상)"
     return 1
   fi
   local cur_major=$((10#${BASH_REMATCH[1]}))
   local cur_minor=$((10#${BASH_REMATCH[2]}))
   local cur_patch=$((10#${BASH_REMATCH[3]}))
-  local cur_prerelease="${BASH_REMATCH[5]:-}"
 
   if [[ ! "$required_raw" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
     "$report_err" "요구 Node.js 버전 형식이 올바르지 않습니다: ${1}"
@@ -120,10 +142,7 @@ check_node_min_version() {
 
   if (( cur_major > req_major )) || \
      (( cur_major == req_major && cur_minor > req_minor )) || \
-     (( cur_major == req_major && cur_minor == req_minor && cur_patch > req_patch )); then
-    return 0
-  fi
-  if (( cur_major == req_major && cur_minor == req_minor && cur_patch == req_patch )) && [ -z "$cur_prerelease" ]; then
+     (( cur_major == req_major && cur_minor == req_minor && cur_patch >= req_patch )); then
     return 0
   fi
 
@@ -196,12 +215,55 @@ if [ "$CURRENT_COMMIT" = "$NEW_COMMIT" ]; then
   exit 0
 fi
 
-# 갱신된 package.json의 engines.node 하한 재검증 (PM2 기존 프로세스 중지 전 차단)
-PULLED_REQUIRED_NODE=$(node -e 'try{const e=require(process.argv[1]).engines?.node||"";const m=e.match(/^>=\s*(\d+\.\d+\.\d+)$/);process.stdout.write(m?m[1]:"")}catch{}' "$PROJECT_ROOT/package.json" 2>/dev/null || true)
-if [ -n "$PULLED_REQUIRED_NODE" ]; then
-  if ! check_node_min_version "$PULLED_REQUIRED_NODE"; then
-    exit 1
+# 갱신된 package.json의 engines.node 하한 재검증 (추출 실패·누락·미지원 범위 시 fail-closed로 PM2 중지 전 즉시 차단)
+extract_pulled_required_node() {
+  local manifest_path="$1"
+  local report_err="echo"
+  if declare -F error >/dev/null 2>&1; then
+    report_err="error"
   fi
+
+  local extract_out
+  if ! extract_out=$(node -e '
+    const fs = require("fs");
+    const p = process.argv[1];
+    let pkg;
+    try {
+      pkg = JSON.parse(fs.readFileSync(p, "utf8"));
+    } catch (err) {
+      process.stderr.write("package.json 읽기 또는 JSON 파싱 실패 (" + p + "): " + (err && err.message ? err.message : String(err)) + "\n");
+      process.exit(1);
+    }
+    if (!pkg || typeof pkg !== "object" || Array.isArray(pkg) || !pkg.engines || typeof pkg.engines.node !== "string") {
+      process.stderr.write("package.json에 유효한 engines.node 문자열 선언이 없습니다 (" + p + ")\n");
+      process.exit(1);
+    }
+    const raw = pkg.engines.node.trim();
+    const m = raw.match(/^>=\s*(\d+\.\d+\.\d+)$/);
+    if (!m) {
+      process.stderr.write("지원하지 않는 engines.node 형식입니다: \"" + pkg.engines.node + "\" (>=major.minor.patch 형식만 허용)\n");
+      process.exit(1);
+    }
+    process.stdout.write(m[1]);
+  ' "$manifest_path" 2>&1); then
+    "$report_err" "갱신된 Node.js 최소 버전 추출 실패: ${extract_out:-알 수 없는 오류}"
+    return 1
+  fi
+
+  if [ -z "$extract_out" ]; then
+    "$report_err" "갱신된 Node.js 최소 버전 추출 결과가 비어 있습니다 (${manifest_path})"
+    return 1
+  fi
+
+  PULLED_REQUIRED_NODE="$extract_out"
+  return 0
+}
+
+if ! extract_pulled_required_node "$PROJECT_ROOT/package.json"; then
+  exit 1
+fi
+if ! check_node_min_version "$PULLED_REQUIRED_NODE"; then
+  exit 1
 fi
 
 # Step 5: Install dependencies
